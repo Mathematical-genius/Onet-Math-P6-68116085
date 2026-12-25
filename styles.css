@@ -1,0 +1,350 @@
+:root {
+      --bg-page: #edf3fa;
+      --ink-dark: #1f2847;
+      --ink-muted: #5a6585;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Sarabun', sans-serif;
+      background:
+        radial-gradient(circle at 12% 10%, rgba(103, 109, 229, 0.14), transparent 36%),
+        radial-gradient(circle at 88% 82%, rgba(99, 227, 200, 0.16), transparent 40%),
+        var(--bg-page);
+      color: var(--ink-dark);
+      min-height: 100vh;
+      margin: 0;
+    }
+
+    /* Reference Hero / Game Card Palette (MKM Quiz Sync Style) */
+    .sync19-game {
+      color: #fff;
+      position: relative;
+      isolation: isolate;
+      border-radius: 24px;
+      background:
+        radial-gradient(ellipse at 7% 0%, #5a78b8 0%, transparent 48%),
+        radial-gradient(ellipse at 95% 86%, #3f5799 0%, transparent 54%),
+        linear-gradient(135deg, #324a78, #1e2d4f);
+      padding: clamp(16px, 3vw, 30px);
+      box-shadow: 0 18px 40px -14px rgba(24, 36, 72, 0.45);
+      overflow: hidden;
+    }
+    .sync19-game::before,
+    .sync19-game::after {
+      content: "";
+      position: absolute;
+      width: 170px;
+      height: 170px;
+      border: 24px solid rgba(255, 255, 255, 0.06);
+      border-radius: 50%;
+      z-index: -1;
+      pointer-events: none;
+    }
+    .sync19-game::before { top: -30px; right: -26px; }
+    .sync19-game::after { bottom: -45px; left: -35px; }
+
+    .sync19-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      color: #e6f2ff;
+      font-size: 0.9rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+    }
+    .sync19-brand > span.dot {
+      width: 11px;
+      height: 11px;
+      background: #63e3c8;
+      border-radius: 50%;
+      box-shadow: 0 0 0 5px rgba(99, 227, 200, 0.25);
+      flex: none;
+    }
+
+    .sync19-question {
+      background: #ffffff;
+      color: #1c2c4c;
+      border-radius: 18px;
+      width: 100%;
+      padding: clamp(18px, 3vw, 28px);
+      box-shadow: 0 5px 0 rgba(201, 204, 247, 0.35);
+      margin: 14px auto 18px;
+      font-size: clamp(1.1rem, 2.3vw, 1.55rem);
+      line-height: 1.58;
+      text-align: center;
+      font-weight: 800;
+      overflow-wrap: break-word;
+    }
+
+    /* Fraction & Math Inline Helpers (used in Ch.3, Ch.8, etc.) */
+    .mixed {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      vertical-align: middle;
+    }
+    .frac {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      vertical-align: middle;
+      font-size: 0.86em;
+      line-height: 1.05;
+      margin: 0 2px;
+    }
+    .frac > span:first-child {
+      border-bottom: 1.8px solid currentColor;
+      padding: 0 4px 1px;
+    }
+    .frac > span:last-child {
+      padding: 1px 4px 0;
+    }
+    .data-list {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin: 10px 0;
+    }
+    .datum-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 6px 12px;
+      font-size: 0.95em;
+      font-weight: 700;
+      color: #1e293b;
+    }
+    /* Global Question & Exam Table Styling (Ch.6 pattern-table, Ch.1-11 tables) */
+    .sync19-question .scroll,
+    .exam-q-card .scroll {
+      overflow-x: auto;
+      margin: 14px auto 4px;
+      max-width: 100%;
+    }
+    .sync19-question table,
+    .exam-q-card table,
+    table.pattern-table {
+      width: auto;
+      min-width: min(100%, 360px);
+      max-width: 100%;
+      margin: 14px auto 4px;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: clamp(0.95rem, 1.8vw, 1.12rem);
+      font-weight: 700;
+      background: #ffffff;
+      border: 2px solid #94a3b8;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 2px 8px rgba(30, 45, 79, 0.08);
+    }
+    .sync19-question table th,
+    .sync19-question table td,
+    .exam-q-card table th,
+    .exam-q-card table td,
+    table.pattern-table th,
+    table.pattern-table td {
+      border-right: 1.5px solid #cbd5e1;
+      border-bottom: 1.5px solid #cbd5e1;
+      padding: 9px 14px;
+      text-align: center;
+      white-space: nowrap;
+      color: #1e293b;
+    }
+    .sync19-question table tr > *:last-child,
+    .exam-q-card table tr > *:last-child,
+    table.pattern-table tr > *:last-child {
+      border-right: none;
+    }
+    .sync19-question table tr:last-child > *,
+    .exam-q-card table tr:last-child > *,
+    table.pattern-table tr:last-child > * {
+      border-bottom: none;
+    }
+    .sync19-question table th,
+    .exam-q-card table th,
+    table.pattern-table th,
+    .sync19-question table tr:first-child td,
+    .exam-q-card table tr:first-child td {
+      background: #e2ecf8;
+      color: #1e2d4f;
+      font-weight: 800;
+    }
+    .sync19-question table td:first-child,
+    .exam-q-card table td:first-child,
+    table.pattern-table td:first-child {
+      background: #f1f5f9;
+      font-weight: 800;
+      text-align: left;
+      color: #1e2d4f;
+    }
+    .sync19-question table tr:first-child td:first-child,
+    .exam-q-card table tr:first-child td:first-child,
+    .sync19-question table tr:first-child th:first-child,
+    .exam-q-card table tr:first-child th:first-child {
+      background: #dbe7f6;
+    }
+
+    .q-svg-wrap svg {
+      max-width: 100%;
+      height: auto;
+      display: block;
+      margin: 10px auto 4px;
+      border-radius: 12px;
+    }
+
+    /* 4 Pastel 3D Choice Buttons */
+    .sync19-choice {
+      background: #e6e8ff;
+      color: #222959;
+      min-height: 78px;
+      border-radius: 15px;
+      border: 2px solid rgba(255, 255, 255, 0.55);
+      padding: 14px 16px;
+      box-shadow: 0 5px 0 #a3a8df;
+      font-size: clamp(1rem, 2vw, 1.25rem);
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      text-align: left;
+      gap: 13px;
+      cursor: pointer;
+      transition: transform 0.14s ease, filter 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+      width: 100%;
+    }
+    .sync19-choice.choice-1 { background: #bdf2eb; color: #10433f; box-shadow: 0 5px 0 #66baab; }
+    .sync19-choice.choice-2 { background: #ffe5b4; color: #5b401e; box-shadow: 0 5px 0 #d9a750; }
+    .sync19-choice.choice-3 { background: #f1d8fb; color: #522963; box-shadow: 0 5px 0 #bd88cc; }
+
+    .sync19-choice:not(:disabled):hover {
+      filter: brightness(1.04);
+      transform: translateY(-2px);
+    }
+    .sync19-choice:not(:disabled):active {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 rgba(0, 0, 0, 0.15);
+    }
+    .sync19-choice:disabled { cursor: default; }
+    .sync19-choice .badge-letter {
+      display: grid;
+      place-items: center;
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.85);
+      color: #1f2847;
+      font-size: 1rem;
+      font-weight: 800;
+      flex: none;
+    }
+
+    .sync19-choice.is-correct {
+      background: #16a34a !important;
+      color: #ffffff !important;
+      border-color: #bbf7d0 !important;
+      box-shadow: 0 5px 0 #14532d !important;
+    }
+    .sync19-choice.is-correct .badge-letter { background: #ffffff; color: #15803d; }
+    .sync19-choice.is-wrong {
+      background: #e11d48 !important;
+      color: #ffffff !important;
+      border-color: #fecdd3 !important;
+      box-shadow: 0 5px 0 #881337 !important;
+    }
+    .sync19-choice.is-wrong .badge-letter { background: #ffffff; color: #be123c; }
+    .sync19-choice.is-dim { opacity: 0.55; }
+
+    /* 3D Action Buttons */
+    .btn-3d {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-weight: 800;
+      border-radius: 14px;
+      padding: 11px 20px;
+      transition: transform 0.12s ease, filter 0.12s ease;
+      cursor: pointer;
+      border: none;
+    }
+    .btn-3d:not(:disabled):hover { filter: brightness(1.05); transform: translateY(-1px); }
+    .btn-3d:not(:disabled):active { transform: translateY(3px); box-shadow: none !important; }
+    .btn-3d:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn-mint { background: #63e3c8; color: #113b47; box-shadow: 0 4px 0 #2b9d88; }
+    .btn-amber { background: #ffd16f; color: #422b0c; box-shadow: 0 4px 0 #c9942a; }
+    .btn-white { background: #ffffff; color: #293668; box-shadow: 0 4px 0 #b7c2e2; }
+    .btn-rose { background: #e05270; color: #ffffff; box-shadow: 0 4px 0 #9e2742; }
+    .btn-purple { background: linear-gradient(135deg, #8b3dff, #7c2ae8); color: #ffffff; box-shadow: 0 5px 0 #5616ad; }
+
+    .sync-progress-track {
+      height: 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.2);
+      overflow: hidden;
+    }
+    .sync-progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #63e3c8, #ffda86);
+      transition: width 0.3s ease;
+    }
+
+    /* Lesson HTML Styling */
+    .lesson-body h1 { font-size: 1.5rem; font-weight: 800; color: #1e2d4f; margin: 0 0 14px; }
+    .lesson-body h2 { font-size: 1.15rem; font-weight: 800; color: #2c4373; margin: 18px 0 8px; }
+    .lesson-body .box { border-radius: 14px; padding: 14px 16px; margin: 12px 0; line-height: 1.65; font-size: 1.02rem; }
+    .lesson-body .box > b { display: block; margin-bottom: 4px; font-weight: 800; }
+    .lesson-body .box.sky { background: #eef6ff; border-left: 5px solid #3b82f6; color: #1e3a5f; }
+    .lesson-body .box.sand { background: #fff8e7; border-left: 5px solid #f59e0b; color: #6b4407; }
+    .lesson-body .box.mint { background: #ecfdf5; border-left: 5px solid #10b981; color: #065f46; }
+    .lesson-body .step {
+      display: flex; gap: 12px; align-items: flex-start;
+      background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 13px; padding: 12px 14px; margin: 9px 0;
+    }
+    .lesson-body .step > i {
+      font-style: normal; width: 28px; height: 28px; border-radius: 50%;
+      background: #324a78; color: #fff; display: grid; place-items: center;
+      font-weight: 800; font-size: 0.9rem; flex: none;
+    }
+    .lesson-body .math { font-weight: 800; color: #1e3a8a; font-size: 1.08rem; margin-top: 4px; }
+    .lesson-body .scroll { overflow-x: auto; margin: 10px 0; }
+    .lesson-body table { width: 100%; border-collapse: collapse; font-size: 0.98rem; background: #fff; border-radius: 10px; overflow: hidden; }
+    .lesson-body th, .lesson-body td { border: 1px solid #cbd5e1; padding: 9px 12px; text-align: left; }
+    .lesson-body th { background: #e2ecf8; color: #1e2d4f; font-weight: 800; }
+    .lesson-body .bar { display: flex; gap: 4px; margin: 12px 0; border-radius: 10px; overflow: hidden; }
+    .lesson-body .bar > b { padding: 10px 8px; text-align: center; font-size: 0.9rem; color: #fff; background: #3b82f6; }
+    .lesson-body .bar > b:first-child { background: #f59e0b; }
+    .lesson-body details { margin-top: 8px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px 12px; color: #1e293b; }
+    .lesson-body details summary { cursor: pointer; font-weight: 700; color: #2563eb; }
+    .lesson-body svg { max-width: 100%; height: auto; display: block; margin: 10px auto; }
+
+    /* Exam Radio Option Card */
+    .exam-opt-label {
+      display: flex; align-items: center; gap: 12px;
+      padding: 10px 14px; border-radius: 10px; border: 1.5px solid transparent;
+      cursor: pointer; transition: background 0.14s ease, border-color 0.14s ease;
+    }
+    .exam-opt-label:hover { background: #f1f5f9; }
+    .exam-opt-label.is-selected {
+      background: #f3e8ff; border-color: #9333ea; font-weight: 700; color: #4c1d95;
+    }
+
+    /* Modal Backdrop */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.62);
+      backdrop-filter: blur(4px); display: flex; align-items: center;
+      justify-content: center; padding: 16px; z-index: 60; animation: fadeIn 0.16s ease;
+    }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    .toast-box {
+      position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%);
+      z-index: 70; background: #1e2d4f; color: #fff; padding: 12px 20px;
+      border-radius: 14px; font-weight: 700; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.35);
+      display: flex; align-items: center; gap: 10px; max-width: 92vw;
+    }

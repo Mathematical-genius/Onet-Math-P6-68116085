@@ -1,0 +1,16 @@
+{
+  "name": "onet-math-p6-student-split",
+  "version": "1.0",
+  "variant": "student_split",
+  "chapters": 11,
+  "students": 21,
+  "files": {
+    "README.md": 1741,
+    "app.js": 86711,
+    "index.html": 1167,
+    "styles.css": 12324,
+    "data/chapters-1-7.js": 389037,
+    "data/chapters-8-11.js": 1562965,
+    "data/students.js": 2574
+  }
+}
