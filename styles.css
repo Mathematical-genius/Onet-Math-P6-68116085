@@ -4,6 +4,8 @@
       --ink-muted: #5a6585;
     }
     * { box-sizing: border-box; }
+    body { -webkit-user-select: none; user-select: none; }
+    input, select, textarea { -webkit-user-select: text; user-select: text; }
     body {
       font-family: 'Sarabun', sans-serif;
       background:

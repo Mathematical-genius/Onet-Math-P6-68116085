@@ -1,7 +1,85 @@
-// O-NET Math P.6 Review App — Student Split Package (By Kru Amorn)
+// O-NET Math P.6 Review App — Student Split Package (Protected)
 const STUDENTS = window.STUDENTS || [];
 const CHAPTER_DATA = window.CHAPTER_DATA || {};
 const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+
+    // ====== PRIVACY & ANTI-INSPECT PROTECTION ======
+    const ID_SALT = 'bkm-p6-onet-2569::';
+    function sha256Pure(ascii) {
+      function rightRotate(v, amt) { return (v >>> amt) | (v << (32 - amt)); }
+      const mathPow = Math.pow, maxWord = mathPow(2, 32);
+      let result = '', words = [], asciiBitLength = ascii.length * 8;
+      const hash = [], k = [];
+      let primeCounter = 0, isComposite = {};
+      for (let cand = 2; primeCounter < 64; cand++) {
+        if (!isComposite[cand]) {
+          for (let i = 0; i < 313; i += cand) isComposite[i] = cand;
+          hash[primeCounter] = (mathPow(cand, 0.5) * maxWord) | 0;
+          k[primeCounter++] = (mathPow(cand, 1 / 3) * maxWord) | 0;
+        }
+      }
+      ascii += '\x80';
+      while ((ascii.length % 64) - 56) ascii += '\x00';
+      for (let i = 0; i < ascii.length; i++) {
+        const j = ascii.charCodeAt(i);
+        words[i >> 2] |= j << (((3 - i) % 4) * 8);
+      }
+      words[words.length] = ((asciiBitLength / maxWord) | 0);
+      words[words.length] = (asciiBitLength | 0);
+      for (let j = 0; j < words.length;) {
+        const w = words.slice(j, (j += 16));
+        const oldHash = hash.slice(0);
+        for (let i = 0; i < 64; i++) {
+          const w15 = w[i - 15], w2 = w[i - 2];
+          const a = hash[0], e = hash[4];
+          const t1 = hash[7]
+            + (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25))
+            + ((e & hash[5]) ^ ((~e) & hash[6]))
+            + k[i]
+            + (w[i] = (i < 16) ? w[i] : (
+                w[i - 16]
+                + (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3))
+                + w[i - 7]
+                + (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))
+              ) | 0);
+          const t2 = (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22))
+            + ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+          hash.unshift((t1 + t2) | 0);
+          hash[4] = (hash[4] + t1) | 0;
+          hash.pop();
+        }
+        for (let i = 0; i < 8; i++) hash[i] = (hash[i] + oldHash[i]) | 0;
+      }
+      for (let i = 0; i < 8; i++) {
+        for (let j = 3; j + 1; j--) {
+          const b = (hash[i] >> (j * 8)) & 255;
+          result += (b < 16 ? '0' : '') + b.toString(16);
+        }
+      }
+      return result;
+    }
+
+    (function enableUiProtection() {
+      document.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        showToast('ไม่อนุญาตให้คลิกขวาในหน้านี้ครับ', 'fa-shield-halved');
+      });
+      document.addEventListener('keydown', (e) => {
+        const key = (e.key || '').toLowerCase();
+        const ctrl = e.ctrlKey || e.metaKey;
+        const blocked =
+          e.key === 'F12' ||
+          e.keyCode === 123 ||
+          (ctrl && e.shiftKey && (key === 'i' || key === 'j' || key === 'c' || key === 'k')) ||
+          (ctrl && (key === 'u' || key === 's'));
+        if (blocked) {
+          e.preventDefault();
+          e.stopPropagation();
+          showToast('ไม่อนุญาตให้ใช้ปุ่มลัดดูโค้ดหรือบันทึกหน้าเว็บครับ', 'fa-shield-halved');
+        }
+      }, true);
+    })();
+
     const LETTERS = ['A', 'B', 'C', 'D'];
     const STORAGE_KEY = 'p6_math_review_v2_all11';
 
@@ -558,7 +636,7 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
     function renderLogin() {
       const app = document.getElementById('app');
       const optionsHtml = STUDENTS.map((s, idx) =>
-        `<option value="${s.id}" ${state.loginSelectedId === s.id ? 'selected' : ''}>${idx + 1}. ${escapeHtml(s.name)}</option>`
+        `<option value="${s.code}" ${state.loginSelectedId === s.code ? 'selected' : ''}>${idx + 1}. ${escapeHtml(s.name)}</option>`
       ).join('');
 
       app.innerHTML = `
@@ -646,13 +724,14 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
           state.loginError = 'กรุณากรอกเลขประจำตัวประชาชนให้ครบ 13 หลักครับ';
           renderLogin(); return;
         }
-        if (cleanTyped !== selectedId) {
+        const matchedStudent = STUDENTS.find(s => s.code === selectedId);
+        if (!matchedStudent || sha256Pure(ID_SALT + cleanTyped) !== matchedStudent.idHash) {
           playTone('wrong');
           state.loginError = 'เลขประจำตัวประชาชนไม่ตรงกับชื่อนักเรียนที่เลือก กรุณาตรวจสอบอีกครั้งครับ';
           renderLogin(); return;
         }
 
-        const student = STUDENTS.find(s => s.id === selectedId);
+        const student = { id: matchedStudent.code, name: matchedStudent.name };
         state.student = student;
         state.loginError = '';
         state.view = 'chapters';
