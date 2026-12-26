@@ -81,7 +81,10 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
     })();
 
     const LETTERS = ['A', 'B', 'C', 'D'];
+    const IS_ADMIN = false;
     const STORAGE_KEY = 'p6_math_review_v2_all11';
+    const SESSION_KEY = STORAGE_KEY + '_session_v1';
+    const ADMIN_UNLOCKS_CACHE_KEY = 'p6_math_review_global_unlocks_v1';
 
     // ====== PUBLIC FIREBASE (Exact same project as 15. พิเศษ.html) ======
     const firebaseConfig = {
@@ -95,6 +98,8 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
     };
     const FIREBASE_APP_ID = 'ai-quiz-generator-v3';
     const FB_COLLECTION = 'p6_math_review_progress';
+    const FB_CONFIG_COLLECTION = 'p6_math_review_config';
+    const FB_UNLOCKS_DOC = 'global_unlocks';
 
     const fb = {
       ready: false,
@@ -102,8 +107,21 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
       db: null,
       auth: null,
       fs: null,
-      unsub: null
+      unsub: null,
+      unsubUnlocks: null
     };
+
+    function loadAdminUnlocksCache() {
+      try {
+        const raw = localStorage.getItem(ADMIN_UNLOCKS_CACHE_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return (parsed && typeof parsed === 'object') ? parsed : {};
+      } catch (e) { return {}; }
+    }
+    function saveAdminUnlocksCache(obj) {
+      try { localStorage.setItem(ADMIN_UNLOCKS_CACHE_KEY, JSON.stringify(obj || {})); } catch (e) {}
+    }
+    let adminUnlocks = loadAdminUnlocksCache();
 
     async function initFirebase() {
       try {
@@ -119,6 +137,7 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
         await authMod.signInAnonymously(fb.auth);
         fb.ready = true;
         fb.status = 'ซิงค์ Firebase แล้ว';
+        subscribeAdminUnlocks();
         if (state.student) {
           subscribeStudentFirebase(state.student.id);
         }
@@ -132,6 +151,52 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
     function getFbDocRef(studentId) {
       return fb.fs.doc(fb.db, 'artifacts', FIREBASE_APP_ID, 'public', 'data', FB_COLLECTION, studentId);
+    }
+
+    function getAdminUnlocksDocRef() {
+      return fb.fs.doc(fb.db, 'artifacts', FIREBASE_APP_ID, 'public', 'data', FB_CONFIG_COLLECTION, FB_UNLOCKS_DOC);
+    }
+
+    function subscribeAdminUnlocks() {
+      if (typeof fb.unsubUnlocks === 'function') {
+        try { fb.unsubUnlocks(); } catch (e) {}
+        fb.unsubUnlocks = null;
+      }
+      if (!fb.ready || !fb.db || !fb.fs) return;
+      try {
+        const ref = getAdminUnlocksDocRef();
+        fb.unsubUnlocks = fb.fs.onSnapshot(ref, (snap) => {
+          if (snap.exists()) {
+            const data = snap.data();
+            const map = (data && data.unlockedChapters && typeof data.unlockedChapters === 'object')
+              ? data.unlockedChapters
+              : {};
+            adminUnlocks = { ...map };
+            saveAdminUnlocksCache(adminUnlocks);
+            render();
+          }
+        }, () => {});
+      } catch (e) {}
+    }
+
+    async function saveAdminUnlocksToFirebase(newMap) {
+      adminUnlocks = { ...newMap };
+      saveAdminUnlocksCache(adminUnlocks);
+      render();
+      if (!fb.ready || !fb.db || !fb.fs) {
+        showToast('บันทึกในเครื่องแล้ว (รอเชื่อมต่อ Firebase เพื่อซิงค์ให้นักเรียน)', 'fa-cloud');
+        return;
+      }
+      try {
+        const ref = getAdminUnlocksDocRef();
+        await fb.fs.setDoc(ref, {
+          unlockedChapters: adminUnlocks,
+          updatedBy: 'admin_kru_amorn',
+          updatedAt: new Date().toISOString()
+        });
+      } catch (e) {
+        showToast('ไม่สามารถซิงค์การปลดล็อคไปยัง Firebase ได้ในขณะนี้', 'fa-triangle-exclamation');
+      }
     }
 
     function stopFirebaseListener() {
@@ -267,6 +332,7 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
       const prog = getStudentProgress(studentId);
       return prog.chapters[String(chNo)] || {
         readLessons: [],
+        masteredNums: [],
         practiceLast: null,
         practiceBest: null,
         examLast: null,
@@ -281,6 +347,7 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
       const key = String(chNo);
       const cur = rec.chapters[key] || {
         readLessons: [],
+        masteredNums: [],
         practiceLast: null,
         practiceBest: null,
         examLast: null,
@@ -299,12 +366,46 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
       clearProgressInFirebase(studentId);
     }
 
-    // ====== UNLOCK RULE (Ch 1-7 Unlocked; Ch 8-11 Require Full Score 100/100 on Previous Chapter's Real Exam) ======
+    // ====== PRACTICE MASTERY (100% REQUIRED TO UNLOCK REAL EXAM) ======
+    function getMasteredNums(chNo, chProg) {
+      const ch = CHAPTER_DATA[String(chNo)];
+      const allNums = ch ? ch.practice.map(q => q.n) : [];
+      const validSet = new Set(allNums);
+      if (chProg && Array.isArray(chProg.masteredNums) && chProg.masteredNums.length > 0) {
+        return Array.from(new Set(chProg.masteredNums.filter(n => validSet.has(n)))).sort((a, b) => a - b);
+      }
+      // Backward compatibility: students who already scored 100% before v1.2 keep mastery
+      if (chProg && chProg.practiceBest && (chProg.practiceBest.correct >= allNums.length || Number(chProg.practiceBest.score) >= 99.99)) {
+        return allNums.slice();
+      }
+      return [];
+    }
+
+    function isPracticeMastered(studentId, chNo) {
+      const ch = CHAPTER_DATA[String(chNo)];
+      if (!ch) return false;
+      const cp = getChapterProg(studentId, chNo);
+      return getMasteredNums(chNo, cp).length >= ch.practice.length;
+    }
+
+    function getMissedPracticeQuestions(studentId, chNo) {
+      const ch = CHAPTER_DATA[String(chNo)];
+      if (!ch) return [];
+      const cp = getChapterProg(studentId, chNo);
+      const mastered = new Set(getMasteredNums(chNo, cp));
+      return ch.practice.filter(q => !mastered.has(q.n));
+    }
+
+    // ====== UNLOCK RULE (Ch 1-7 Unlocked; Admin Override via Firebase; Ch 8-11 Require Full Score 100/100) ======
     function isPerfectExam(chProg) {
       if (!chProg) return false;
       const best = chProg.examBest || chProg.examLast;
       if (!best) return false;
       return best.correctCount >= 15 || Number(best.score) >= 99.99;
+    }
+
+    function isAdminUnlocked(chNo) {
+      return !!(adminUnlocks && adminUnlocks[String(chNo)] === true);
     }
 
     function getMissingBefore8(studentId) {
@@ -316,7 +417,9 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
     }
 
     function isChapterUnlocked(studentId, chNo) {
+      if (IS_ADMIN) return true;
       if (chNo <= 7) return true;
+      if (isAdminUnlocked(chNo)) return true;
       if (chNo === 8) return getMissingBefore8(studentId).length === 0;
       if (!isChapterUnlocked(studentId, chNo - 1)) return false;
       const prevProg = getChapterProg(studentId, chNo - 1);
@@ -436,6 +539,8 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
       lessonIdx: 0,
 
+      practiceMode: 'all', // 'all' | 'missed'
+      practiceQueue: [],
       practiceIdx: 0,
       practiceAnswers: [],
       practiceRevealed: false,
@@ -446,6 +551,134 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
       modal: null
     };
+
+    function shuffleArray(arr) {
+      const copy = arr.slice();
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = copy[i];
+        copy[i] = copy[j];
+        copy[j] = tmp;
+      }
+      return copy;
+    }
+
+    function preparePracticeQuestion(q, optOrder) {
+      if (q.type !== 'mcq' || !Array.isArray(q.opts)) {
+        return { ...q };
+      }
+      const perm = (Array.isArray(optOrder) && optOrder.length === q.opts.length)
+        ? optOrder.slice()
+        : shuffleArray(q.opts.map((_, idx) => idx));
+      const shuffledOpts = perm.map(oldIdx => q.opts[oldIdx]);
+      const newAnswerIndex = perm.indexOf(q.answerIndex);
+      return {
+        ...q,
+        opts: shuffledOpts,
+        answerIndex: newAnswerIndex,
+        _optOrder: perm
+      };
+    }
+
+    function saveSession() {
+      try {
+        if (!state.student) {
+          localStorage.removeItem(SESSION_KEY);
+          return;
+        }
+        const payload = {
+          student: state.student,
+          view: state.view,
+          activeCh: state.activeCh,
+          lessonIdx: state.lessonIdx,
+          soundOn: state.soundOn
+        };
+        if (state.view === 'practice' && state.practiceQueue.length > 0) {
+          payload.practiceMode = state.practiceMode;
+          payload.practiceOrder = state.practiceQueue.map(q => ({ n: q.n, optOrder: q._optOrder || null }));
+          payload.practiceIdx = state.practiceIdx;
+          payload.practiceAnswers = state.practiceAnswers;
+          payload.practiceRevealed = state.practiceRevealed;
+        } else if (state.view === 'practice_summary') {
+          payload.practiceMode = state.practiceMode;
+          payload.practiceOrder = state.practiceQueue.map(q => ({ n: q.n, optOrder: q._optOrder || null }));
+          payload.practiceAnswers = state.practiceAnswers;
+        } else if (state.view === 'exam') {
+          payload.examAnswers = state.examAnswers;
+        } else if (state.view === 'exam_result' && state.examResult) {
+          payload.examResult = state.examResult;
+        }
+        localStorage.setItem(SESSION_KEY, JSON.stringify(payload));
+      } catch (e) {}
+    }
+
+    function clearSession() {
+      try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+    }
+
+    function restoreSession() {
+      try {
+        const raw = localStorage.getItem(SESSION_KEY);
+        if (!raw) return;
+        const saved = JSON.parse(raw);
+        if (!saved || typeof saved !== 'object') return;
+
+        if (IS_ADMIN) {
+          state.student = { id: 'admin_kru_amorn', name: 'ผู้ดูแลระบบ (Admin • ครูอมร)' };
+        } else {
+          if (!saved.student || !saved.student.id) return;
+          const matched = STUDENTS.find(s => s.code === saved.student.id);
+          if (!matched) return;
+          state.student = { id: matched.code, name: matched.name };
+        }
+
+        if (typeof saved.soundOn === 'boolean') state.soundOn = saved.soundOn;
+        const chNo = Number(saved.activeCh);
+        state.activeCh = CHAPTER_DATA[String(chNo)] ? chNo : 1;
+        const chObj = CHAPTER_DATA[String(state.activeCh)];
+        const lIdx = Number(saved.lessonIdx) || 0;
+        state.lessonIdx = (lIdx >= 0 && lIdx < chObj.lessons.length) ? lIdx : 0;
+
+        const allowedViews = ['chapters', 'hub', 'learn', 'practice', 'practice_summary', 'exam', 'exam_result'];
+        let targetView = allowedViews.includes(saved.view) ? saved.view : 'chapters';
+
+        if (!IS_ADMIN && targetView !== 'chapters' && !isChapterUnlocked(state.student.id, state.activeCh)) {
+          targetView = 'chapters';
+        }
+
+        if (targetView === 'practice' || targetView === 'practice_summary') {
+          const order = Array.isArray(saved.practiceOrder) ? saved.practiceOrder : [];
+          const qMap = new Map(chObj.practice.map(q => [q.n, q]));
+          const rebuilt = order.map(o => {
+            const baseQ = qMap.get(o.n);
+            return baseQ ? preparePracticeQuestion(baseQ, o.optOrder) : null;
+          }).filter(Boolean);
+          if (rebuilt.length > 0) {
+            state.practiceMode = saved.practiceMode === 'missed' ? 'missed' : 'all';
+            state.practiceQueue = rebuilt;
+            state.practiceAnswers = Array.isArray(saved.practiceAnswers) ? saved.practiceAnswers : [];
+            state.practiceIdx = Math.min(Math.max(Number(saved.practiceIdx) || 0, 0), rebuilt.length - 1);
+            state.practiceRevealed = !!saved.practiceRevealed && !!state.practiceAnswers[state.practiceIdx];
+          } else {
+            targetView = 'hub';
+          }
+        } else if (targetView === 'exam') {
+          if (!IS_ADMIN && !isPracticeMastered(state.student.id, state.activeCh)) {
+            targetView = 'hub';
+          } else {
+            state.examAnswers = (saved.examAnswers && typeof saved.examAnswers === 'object') ? saved.examAnswers : {};
+          }
+        } else if (targetView === 'exam_result') {
+          if (saved.examResult && typeof saved.examResult === 'object') {
+            state.examResult = saved.examResult;
+          } else {
+            targetView = 'hub';
+          }
+        }
+
+        state.view = targetView;
+      } catch (e) {}
+    }
 
     let toastTimer = null;
     function showToast(msg, icon = 'fa-circle-info') {
@@ -621,6 +854,7 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
             confirmClass: 'btn-rose',
             onConfirm: () => {
               stopFirebaseListener();
+              clearSession();
               state.student = null;
               state.loginTypedId = '';
               state.loginError = '';
@@ -754,7 +988,11 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
         const readCount = cp.readLessons ? cp.readLessons.length : 0;
         const examBest = cp.examBest || cp.examLast;
         const pracBest = cp.practiceBest || cp.practiceLast;
+        const masteredCount = getMasteredNums(no, cp).length;
+        const totalPrac = ch.practice.length;
+        const pracMastered = masteredCount >= totalPrac;
         const perfect = isPerfectExam(cp);
+        const byAdmin = !IS_ADMIN && no >= 8 && isAdminUnlocked(no);
         const chAbility = getAbilityLevel(examBest ? examBest.score : null);
 
         if (unlocked) {
@@ -769,11 +1007,15 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
                     <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300">
                       <i class="fa-solid fa-crown mr-1"></i>ผ่านเต็ม 100
                     </span>
+                  ` : (byAdmin ? `
+                    <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-indigo-100 text-indigo-800 border border-indigo-200">
+                      <i class="fa-solid fa-chalkboard-user mr-1"></i>ครูปลดล็อคให้แล้ว
+                    </span>
                   ` : `
                     <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-sky-100 text-sky-800 border border-sky-200">
                       <i class="fa-solid fa-lock-open mr-1"></i>ปลดล็อคแล้ว
                     </span>
-                  `}
+                  `)}
                   ${examBest ? `
                     <span class="px-2 py-0.5 rounded-full text-[11px] font-extrabold border ${chAbility.badgeCls}">
                       ${chAbility.label}
@@ -790,8 +1032,8 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
               </div>
               <div class="mt-3 pt-3 border-t border-slate-100 flex flex-wrap gap-1.5 text-xs font-bold">
                 <span class="px-2 py-0.5 rounded-lg bg-sky-50 text-sky-700">เรียนรู้ ${readCount}/${ch.lessons.length}</span>
-                <span class="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-800">ฝึกฝน: ${pracBest ? `${formatScore(pracBest.score)}/100` : 'ยังไม่ทำ'}</span>
-                <span class="px-2 py-0.5 rounded-lg bg-purple-50 text-purple-800">สอบจริง: ${examBest ? `${formatScore(examBest.score)}/100` : 'ยังไม่สอบ'}</span>
+                <span class="px-2 py-0.5 rounded-lg ${pracMastered ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}">ฝึกฝน: ${pracMastered ? 'ครบ 100%' : `${masteredCount}/${totalPrac} ข้อ`}</span>
+                <span class="px-2 py-0.5 rounded-lg bg-purple-50 text-purple-800">สอบจริง: ${examBest ? `${formatScore(examBest.score)}/100` : (pracMastered || IS_ADMIN ? 'พร้อมสอบ' : 'ล็อค')}</span>
               </div>
             </button>
           `;
@@ -907,6 +1149,12 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
       const readCount = cp.readLessons ? cp.readLessons.length : 0;
       const pracBest = cp.practiceBest || cp.practiceLast;
       const examBest = cp.examBest || cp.examLast;
+      const masteredNums = getMasteredNums(ch.no, cp);
+      const masteredCount = masteredNums.length;
+      const totalPrac = ch.practice.length;
+      const missedCount = totalPrac - masteredCount;
+      const pracMastered = masteredCount >= totalPrac;
+      const canExam = IS_ADMIN || pracMastered;
       const chAbility = getAbilityLevel(examBest ? examBest.score : null);
       const practiceLabel = ch.isParallelPractice ? 'ชุดฝึกฝนคู่ขนาน' : 'ชุดที่ 1';
 
@@ -956,46 +1204,68 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
           </div>
 
           <!-- ปุ่มที่ 2: ฝึกฝน -->
-          <div class="bg-white rounded-2xl p-6 border-2 border-amber-200 shadow-md flex flex-col justify-between">
+          <div class="bg-white rounded-2xl p-6 border-2 ${pracMastered ? 'border-emerald-300' : 'border-amber-200'} shadow-md flex flex-col justify-between">
             <div>
               <div class="flex items-center justify-between mb-4">
-                <div class="w-14 h-14 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center text-2xl">
-                  <i class="fa-solid fa-dumbbell"></i>
+                <div class="w-14 h-14 rounded-2xl ${pracMastered ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'} flex items-center justify-center text-2xl">
+                  <i class="fa-solid ${pracMastered ? 'fa-circle-check' : 'fa-dumbbell'}"></i>
                 </div>
-                <span class="px-3 py-1 rounded-full text-xs font-extrabold bg-amber-50 text-amber-800 border border-amber-200">ขั้นตอนที่ 2 • ${practiceLabel}</span>
+                <span class="px-3 py-1 rounded-full text-xs font-extrabold ${pracMastered ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'} border">ขั้นตอนที่ 2 • สุ่มข้อ</span>
               </div>
               <h2 class="text-2xl font-extrabold text-slate-900">2. ฝึกฝน</h2>
               <p class="text-slate-600 mt-1.5 text-sm leading-relaxed">
                 ${ch.isParallelPractice
-                  ? 'ทำข้อสอบคู่ขนานจากชุดที่ 1 ทีละข้อ (15 ข้อ) ยืนยันคำตอบก่อนส่งและเฉลยแนวคิดทีละขั้นทันที'
-                  : 'ทำโจทย์ชุดที่ 1 ทีละข้อ (15 ข้อ) มีระบบยืนยันคำตอบก่อนส่ง และเฉลยทันทีพร้อมแนวคิดทีละขั้น'}
+                  ? 'สุ่มลำดับข้อสอบคู่ขนานทีละข้อ (15 ข้อ) พร้อมเฉลยวิธีคิดทีละขั้น — ทำถูกครบ 15 ข้อเพื่อปลดล็อคสอบจริง'
+                  : 'สุ่มลำดับโจทย์ชุดที่ 1 ทีละข้อ (15 ข้อ) พร้อมเฉลยวิธีคิดทีละขั้น — ทำถูกครบ 15 ข้อเพื่อปลดล็อคสอบจริง'}
               </p>
-              <div class="mt-4 text-xs font-bold text-amber-800 bg-amber-50 rounded-xl px-3 py-2">
-                <i class="fa-solid fa-star mr-1"></i> สูงสุด: ${pracBest ? `ถูก ${pracBest.correct}/${pracBest.total} ข้อ (${formatScore(pracBest.score)} คะแนน)` : 'ยังไม่เคยฝึกฝน'}
+              <div class="mt-4 text-xs font-bold ${pracMastered ? 'text-emerald-800 bg-emerald-50' : 'text-amber-800 bg-amber-50'} rounded-xl px-3 py-2">
+                <i class="fa-solid ${pracMastered ? 'fa-crown' : 'fa-star'} mr-1"></i>
+                ${pracMastered
+                  ? `ฝึกถูกครบ ${totalPrac}/${totalPrac} ข้อ (100%) — ปลดล็อคสอบจริงแล้ว!`
+                  : `สะสมถูกแล้ว ${masteredCount}/${totalPrac} ข้อ (${Math.round((masteredCount / totalPrac) * 100)}%) • เหลืออีก ${missedCount} ข้อ`}
               </div>
             </div>
-            <button type="button" id="go-practice-btn" class="btn-3d btn-amber w-full mt-5 text-base py-3.5">
-              <i class="fa-solid fa-play"></i> เริ่มฝึกฝน (${practiceLabel})
-            </button>
+            <div class="mt-5 space-y-2.5">
+              ${masteredCount > 0 && !pracMastered ? `
+                <button type="button" id="go-practice-missed-btn" class="btn-3d btn-amber w-full text-base py-3.5">
+                  <i class="fa-solid fa-bullseye"></i> ฝึกซ้ำเฉพาะข้อที่ผิด (เหลือ ${missedCount} ข้อ)
+                </button>
+                <button type="button" id="go-practice-btn" class="btn-3d btn-white w-full text-sm py-2.5">
+                  <i class="fa-solid fa-shuffle"></i> ฝึกใหม่ทั้งหมด 15 ข้อ (สุ่มข้อ)
+                </button>
+              ` : `
+                <button type="button" id="go-practice-btn" class="btn-3d btn-amber w-full text-base py-3.5">
+                  <i class="fa-solid fa-shuffle"></i> เริ่มฝึกฝน (${practiceLabel} • สุ่มข้อ)
+                </button>
+              `}
+            </div>
           </div>
 
           <!-- ปุ่มที่ 3: สอบจริง -->
-          <div class="bg-white rounded-2xl p-6 border-2 border-purple-200 shadow-md flex flex-col justify-between">
+          <div class="bg-white rounded-2xl p-6 border-2 ${canExam ? 'border-purple-200' : 'border-slate-200 opacity-90'} shadow-md flex flex-col justify-between">
             <div>
               <div class="flex items-center justify-between mb-4">
-                <div class="w-14 h-14 rounded-2xl bg-purple-100 text-purple-700 flex items-center justify-center text-2xl">
-                  <i class="fa-solid fa-file-pen"></i>
+                <div class="w-14 h-14 rounded-2xl ${canExam ? 'bg-purple-100 text-purple-700' : 'bg-slate-100 text-slate-400'} flex items-center justify-center text-2xl">
+                  <i class="fa-solid ${canExam ? 'fa-file-pen' : 'fa-lock'}"></i>
                 </div>
-                <span class="px-3 py-1 rounded-full text-xs font-extrabold bg-purple-50 text-purple-800 border border-purple-200">ขั้นตอนที่ 3 • ชุดที่ 2</span>
+                <span class="px-3 py-1 rounded-full text-xs font-extrabold border ${canExam ? 'bg-purple-50 text-purple-800 border-purple-200' : 'bg-slate-100 text-slate-600 border-slate-200'}">
+                  ${canExam ? 'ขั้นตอนที่ 3 • ชุดที่ 2' : 'ล็อคอยู่ • ต้องฝึกครบ 100%'}
+                </span>
               </div>
               <h2 class="text-2xl font-extrabold text-slate-900">3. สอบจริง</h2>
-              <p class="text-slate-600 mt-1.5 text-sm leading-relaxed">ทำข้อสอบชุดที่ 2 รวดเดียว 15 ข้อแล้วกดส่งทีเดียว เพื่อวัดความเข้าใจจริง (ระบบแจ้งเฉพาะคะแนนและระดับ)</p>
-              <div class="mt-4 text-xs font-bold text-purple-800 bg-purple-50 rounded-xl px-3 py-2">
-                <i class="fa-solid fa-award mr-1"></i> สูงสุด: ${examBest ? `ได้ ${formatScore(examBest.score)}/100 คะแนน (${examBest.correctCount}/15 ข้อ)` : 'ยังไม่เคยสอบจริง'}
+              <p class="text-slate-600 mt-1.5 text-sm leading-relaxed">
+                ${canExam
+                  ? 'ทำข้อสอบชุดที่ 2 รวดเดียว 15 ข้อแล้วกดส่งทีเดียว เพื่อวัดความเข้าใจจริง (ระบบแจ้งเฉพาะคะแนนและระดับ)'
+                  : `ต้องฝึกฝนบทนี้ให้ถูกครบทั้ง ${totalPrac} ข้อ (100%) ก่อนจึงจะปลดล็อคข้อสอบจริงชุดที่ 2 ได้`}
+              </p>
+              <div class="mt-4 text-xs font-bold ${canExam ? 'text-purple-800 bg-purple-50' : 'text-rose-700 bg-rose-50'} rounded-xl px-3 py-2">
+                ${canExam
+                  ? `<i class="fa-solid fa-award mr-1"></i> สูงสุด: ${examBest ? `ได้ ${formatScore(examBest.score)}/100 คะแนน (${examBest.correctCount}/15 ข้อ)` : 'พร้อมสอบจริงแล้ว'}`
+                  : `<i class="fa-solid fa-key mr-1"></i> ปัจจุบันฝึกถูกแล้ว ${masteredCount}/${totalPrac} ข้อ (เหลืออีก ${missedCount} ข้อ)`}
               </div>
             </div>
-            <button type="button" id="go-exam-btn" class="btn-3d btn-purple w-full mt-5 text-base py-3.5">
-              <i class="fa-solid fa-clipboard-check"></i> เริ่มสอบจริง (ชุดที่ 2)
+            <button type="button" id="go-exam-btn" class="btn-3d ${canExam ? 'btn-purple' : 'btn-white'} w-full mt-5 text-base py-3.5 ${canExam ? '' : 'opacity-75'}">
+              <i class="fa-solid ${canExam ? 'fa-clipboard-check' : 'fa-lock'}"></i> ${canExam ? 'เริ่มสอบจริง (ชุดที่ 2)' : 'ล็อคอยู่ (ฝึกให้ครบ 100% ก่อน)'}
             </button>
           </div>
         </div>
@@ -1010,8 +1280,19 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
         state.view = 'learn';
         render();
       });
-      document.getElementById('go-practice-btn').addEventListener('click', () => { playTone('click'); startPractice(); });
-      document.getElementById('go-exam-btn').addEventListener('click', () => { playTone('click'); startExam(); });
+      const missedBtn = document.getElementById('go-practice-missed-btn');
+      if (missedBtn) {
+        missedBtn.addEventListener('click', () => { playTone('click'); startPractice('missed'); });
+      }
+      document.getElementById('go-practice-btn').addEventListener('click', () => { playTone('click'); startPractice('all'); });
+      document.getElementById('go-exam-btn').addEventListener('click', () => {
+        playTone('click');
+        if (!canExam) {
+          showToast(`ต้องฝึกฝนบทนี้ให้ถูกครบ ${totalPrac}/${totalPrac} ข้อ (100%) ก่อนจึงจะเข้าสอบจริงได้ (เหลืออีก ${missedCount} ข้อ)`, 'fa-lock');
+          return;
+        }
+        startExam();
+      });
     }
 
     // ====== MODE 1: LEARN ======
@@ -1132,8 +1413,20 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
       }
     }
 
-    // ====== MODE 2: PRACTICE (Set 1 for Ch 1-7, Parallel Set for Ch 8-11) ======
-    function startPractice() {
+    // ====== MODE 2: PRACTICE (Shuffled Questions & Choices + Retry Missed Only) ======
+    function startPractice(mode = 'all') {
+      const ch = getActiveChapterObj();
+      let pool = ch.practice.slice();
+      let actualMode = 'all';
+      if (mode === 'missed' && state.student) {
+        const missedPool = getMissedPracticeQuestions(state.student.id, ch.no);
+        if (missedPool.length > 0) {
+          pool = missedPool;
+          actualMode = 'missed';
+        }
+      }
+      state.practiceMode = actualMode;
+      state.practiceQueue = shuffleArray(pool).map(q => preparePracticeQuestion(q));
       state.practiceIdx = 0;
       state.practiceAnswers = [];
       state.practiceRevealed = false;
@@ -1145,7 +1438,7 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
     function submitPracticeAnswer(chosenVal) {
       const ch = getActiveChapterObj();
-      const q = ch.practice[state.practiceIdx];
+      const q = state.practiceQueue[state.practiceIdx];
       let isCorrect = false;
       if (q.type === 'mcq') {
         isCorrect = Number(chosenVal) === q.answerIndex;
@@ -1162,6 +1455,18 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
         isCorrect,
         points: isCorrect ? q.points : 0
       };
+      if (isCorrect && state.student) {
+        updateChapterProg(state.student.id, ch.no, cur => {
+          const set = new Set(getMasteredNums(ch.no, cur));
+          set.add(q.n);
+          const nextMastered = Array.from(set).sort((a, b) => a - b);
+          let nextBest = cur.practiceBest;
+          if (nextMastered.length >= ch.practice.length) {
+            nextBest = { correct: ch.practice.length, total: ch.practice.length, score: 100, at: new Date().toLocaleString('th-TH') };
+          }
+          return { ...cur, masteredNums: nextMastered, practiceBest: nextBest };
+        });
+      }
       state.practiceRevealed = true;
       playTone(isCorrect ? 'correct' : 'wrong');
       render();
@@ -1169,9 +1474,10 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
     function confirmPracticeChoice(chosenVal, previewHtml) {
       const ch = getActiveChapterObj();
+      const totalQ = state.practiceQueue.length;
       playTone('click');
       openModal({
-        badge: `บทที่ ${ch.no} • ข้อที่ ${state.practiceIdx + 1} / ${ch.practice.length}`,
+        badge: `บทที่ ${ch.no} • ข้อที่ ${state.practiceIdx + 1} / ${totalQ}`,
         title: 'ยืนยันการส่งคำตอบนี้หรือไม่?',
         highlightHtml: previewHtml,
         message: 'เมื่อยืนยันแล้ว ระบบจะตรวจและแสดงเฉลยพร้อมแนวคิดทีละขั้นทันที',
@@ -1185,8 +1491,12 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
     function renderPractice() {
       const app = document.getElementById('app');
       const ch = getActiveChapterObj();
-      const q = ch.practice[state.practiceIdx];
-      const totalQ = ch.practice.length;
+      if (!state.practiceQueue || state.practiceQueue.length === 0) {
+        startPractice('all');
+        return;
+      }
+      const q = state.practiceQueue[state.practiceIdx];
+      const totalQ = state.practiceQueue.length;
       const ansRec = state.practiceAnswers[state.practiceIdx];
       const revealed = state.practiceRevealed && !!ansRec;
 
@@ -1312,7 +1622,7 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
           <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div class="sync19-brand">
               <span class="dot"></span>
-              <span>MKM QUIZ • โหมดฝึกฝน บทที่ ${ch.no} (${setTag})</span>
+              <span>MKM QUIZ • ${state.practiceMode === 'missed' ? 'ฝึกซ้ำเฉพาะข้อที่ผิด' : 'โหมดฝึกฝน (สุ่มข้อ)'} บทที่ ${ch.no} (${setTag})</span>
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <button type="button" id="practice-sound-btn" class="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 transition">
@@ -1418,8 +1728,14 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
             const correctCount = state.practiceAnswers.filter(a => a && a.isCorrect).length;
             const rec = { correct: correctCount, total: totalQ, score: totalScore, at: new Date().toLocaleString('th-TH') };
             updateChapterProg(state.student.id, ch.no, cur => {
-              const best = (!cur.practiceBest || totalScore >= cur.practiceBest.score) ? rec : cur.practiceBest;
-              return { ...cur, practiceLast: rec, practiceBest: best };
+              const mastered = getMasteredNums(ch.no, cur);
+              let best = cur.practiceBest;
+              if (mastered.length >= ch.practice.length) {
+                best = { correct: ch.practice.length, total: ch.practice.length, score: 100, at: new Date().toLocaleString('th-TH') };
+              } else if (state.practiceMode === 'all' && (!best || totalScore >= best.score)) {
+                best = rec;
+              }
+              return { ...cur, masteredNums: mastered, practiceLast: rec, practiceBest: best };
             });
             playTone('finish');
             state.view = 'practice_summary';
@@ -1434,21 +1750,30 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
     function renderPracticeSummary() {
       const app = document.getElementById('app');
       const ch = getActiveChapterObj();
-      const totalQ = ch.practice.length;
+      const roundTotal = state.practiceQueue.length || ch.practice.length;
       const correctCount = state.practiceAnswers.filter(a => a && a.isCorrect).length;
       const totalScore = state.practiceAnswers.reduce((s, a) => s + (a ? a.points : 0), 0);
-      const ability = getAbilityLevel(totalScore);
-      const missed = state.practiceAnswers.filter(a => a && !a.isCorrect);
+      const cp = getChapterProg(state.student.id, ch.no);
+      const masteredCount = getMasteredNums(ch.no, cp).length;
+      const fullTotal = ch.practice.length;
+      const remainingMissed = getMissedPracticeQuestions(state.student.id, ch.no);
+      const pracMastered = remainingMissed.length === 0;
+      const canExam = IS_ADMIN || pracMastered;
+      const masteryPct = Math.round((masteredCount / fullTotal) * 100);
 
-      const missedHtml = missed.length === 0
-        ? `<div class="rounded-xl bg-emerald-50 border border-emerald-200 p-4 text-emerald-800 font-bold text-center"><i class="fa-solid fa-crown mr-1"></i> เยี่ยมมาก! ตอบถูกครบทุกข้อ พร้อมลงสนามสอบจริงแล้ว</div>`
+      const missedHtml = pracMastered
+        ? `<div class="rounded-xl bg-emerald-50 border-2 border-emerald-300 p-4 text-emerald-800 font-extrabold text-center"><i class="fa-solid fa-crown mr-1"></i> เยี่ยมมาก! ฝึกถูกครบทั้ง ${fullTotal} ข้อ (100%) — ปลดล็อคโหมดสอบจริงเรียบร้อยแล้ว!</div>`
         : `
-          <div class="text-sm font-extrabold text-slate-700 mb-2">หัวข้อที่ตอบผิด (ควรทบทวนเพิ่มเติม):</div>
+          <div class="rounded-xl bg-amber-50 border border-amber-200 p-3.5 mb-3 text-sm font-bold text-amber-900">
+            <i class="fa-solid fa-bullseye mr-1"></i>
+            ยังเหลืออีก <b>${remainingMissed.length} ข้อ</b> ที่ยังตอบไม่ถูก — กดปุ่ม <b>"ฝึกซ้ำเฉพาะข้อที่ผิด"</b> ด้านล่างเพื่อเก็บให้ครบ 100% และปลดล็อคสอบจริงได้เลย!
+          </div>
+          <div class="text-sm font-extrabold text-slate-700 mb-2">ข้อที่ยังต้องฝึกแก้ให้ถูก (${remainingMissed.length} ข้อ):</div>
           <div class="space-y-1.5">
-            ${missed.map(m => `
+            ${remainingMissed.map(m => `
               <div class="flex items-center justify-between rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2 text-sm">
                 <span class="font-bold text-rose-800">ข้อ ${m.n}: ${escapeHtml(m.topic)}</span>
-                <span class="text-xs font-extrabold text-rose-600">ควรทบทวน</span>
+                <span class="text-xs font-extrabold text-rose-600">ยังไม่ผ่าน</span>
               </div>
             `).join('')}
           </div>
@@ -1460,54 +1785,77 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
           <div class="text-center mb-5">
             <div class="sync19-brand justify-center mb-2">
               <span class="dot"></span>
-              <span>สรุปผลโหมดฝึกฝน • บทที่ ${ch.no}</span>
+              <span>สรุปผล${state.practiceMode === 'missed' ? 'รอบแก้ข้อที่ผิด' : 'โหมดฝึกฝน'} • บทที่ ${ch.no}</span>
             </div>
-            <h1 class="text-2xl sm:text-3xl font-extrabold">ฝึกฝนครบทั้ง ${totalQ} ข้อแล้ว!</h1>
+            <h1 class="text-2xl sm:text-3xl font-extrabold">ฝึกฝนจบรอบนี้ (${roundTotal} ข้อ) แล้ว!</h1>
           </div>
 
           <div class="bg-white text-[#1c2c4c] rounded-2xl p-6 shadow-xl">
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
               <div class="rounded-2xl bg-indigo-50 border border-indigo-200 p-4 text-center">
-                <div class="text-xs font-bold text-indigo-600">ตอบถูกทั้งหมด</div>
-                <div class="text-2xl font-extrabold text-indigo-900 mt-1">${correctCount} / ${totalQ} ข้อ</div>
+                <div class="text-xs font-bold text-indigo-600">รอบนี้ตอบถูก</div>
+                <div class="text-2xl font-extrabold text-indigo-900 mt-1">${correctCount} / ${roundTotal} ข้อ</div>
               </div>
-              <div class="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-center">
-                <div class="text-xs font-bold text-emerald-700">คะแนนรวม</div>
-                <div class="text-2xl font-extrabold text-emerald-800 mt-1">${formatScore(totalScore)} / 100</div>
+              <div class="rounded-2xl ${pracMastered ? 'bg-emerald-50 border-emerald-200' : 'bg-amber-50 border-amber-200'} border p-4 text-center">
+                <div class="text-xs font-bold ${pracMastered ? 'text-emerald-700' : 'text-amber-700'}">สะสมถูกครบแล้ว</div>
+                <div class="text-2xl font-extrabold ${pracMastered ? 'text-emerald-800' : 'text-amber-900'} mt-1">${masteredCount} / ${fullTotal} ข้อ (${masteryPct}%)</div>
               </div>
               <div class="rounded-2xl bg-slate-50 border border-slate-200 p-4 text-center flex flex-col items-center justify-center">
-                <div class="text-xs font-bold text-slate-500">ระดับความสามารถ</div>
-                <span class="mt-1.5 px-3 py-1 rounded-full text-sm font-extrabold border ${ability.badgeCls}">
-                  <i class="fa-solid ${ability.icon} mr-1"></i>${ability.label}
+                <div class="text-xs font-bold text-slate-500">สถานะสอบจริง</div>
+                <span class="mt-1.5 px-3 py-1 rounded-full text-xs font-extrabold border ${canExam ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-rose-100 text-rose-700 border-rose-200'}">
+                  <i class="fa-solid ${canExam ? 'fa-lock-open' : 'fa-lock'} mr-1"></i>${canExam ? 'ปลดล็อคแล้ว' : `เหลืออีก ${remainingMissed.length} ข้อ`}
                 </span>
               </div>
             </div>
 
             ${missedHtml}
 
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-6">
-              <button type="button" id="sum-retry-btn" class="btn-3d btn-white py-3 text-sm">
-                <i class="fa-solid fa-rotate-right"></i> ฝึกฝนอีกครั้ง
-              </button>
-              <button type="button" id="sum-learn-btn" class="btn-3d btn-mint py-3 text-sm">
-                <i class="fa-solid fa-book-open"></i> กลับไปทบทวน
-              </button>
-              <button type="button" id="sum-exam-btn" class="btn-3d btn-purple py-3 text-sm">
-                <i class="fa-solid fa-file-pen"></i> ไปสอบจริง (ชุด 2)
-              </button>
+            <div class="mt-6 space-y-3">
+              ${!pracMastered ? `
+                <button type="button" id="sum-retry-missed-btn" class="btn-3d btn-amber w-full py-3.5 text-base">
+                  <i class="fa-solid fa-bullseye"></i> ฝึกซ้ำเฉพาะข้อที่ผิด (เหลือ ${remainingMissed.length} ข้อ)
+                </button>
+              ` : ''}
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <button type="button" id="sum-retry-btn" class="btn-3d btn-white py-3 text-sm">
+                  <i class="fa-solid fa-shuffle"></i> ฝึกใหม่ทั้งหมด 15 ข้อ
+                </button>
+                <button type="button" id="sum-learn-btn" class="btn-3d btn-mint py-3 text-sm">
+                  <i class="fa-solid fa-book-open"></i> กลับไปทบทวน
+                </button>
+                <button type="button" id="sum-exam-btn" class="btn-3d ${canExam ? 'btn-purple' : 'btn-white opacity-70'} py-3 text-sm">
+                  <i class="fa-solid ${canExam ? 'fa-file-pen' : 'fa-lock'}"></i> ${canExam ? 'ไปสอบจริง (ชุด 2)' : 'สอบจริง (ต้องครบ 100%)'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
       `;
 
       bindTopNav(() => { state.view = 'hub'; render(); });
-      document.getElementById('sum-retry-btn').addEventListener('click', () => { playTone('click'); startPractice(); });
+      const retryMissedBtn = document.getElementById('sum-retry-missed-btn');
+      if (retryMissedBtn) {
+        retryMissedBtn.addEventListener('click', () => { playTone('click'); startPractice('missed'); });
+      }
+      document.getElementById('sum-retry-btn').addEventListener('click', () => { playTone('click'); startPractice('all'); });
       document.getElementById('sum-learn-btn').addEventListener('click', () => { playTone('click'); state.view = 'learn'; render(); });
-      document.getElementById('sum-exam-btn').addEventListener('click', () => { playTone('click'); startExam(); });
+      document.getElementById('sum-exam-btn').addEventListener('click', () => {
+        playTone('click');
+        if (!canExam) {
+          showToast(`ต้องฝึกฝนให้ถูกครบ ${fullTotal}/${fullTotal} ข้อ (100%) ก่อนจึงจะเข้าสอบจริงได้ครับ`, 'fa-lock');
+          return;
+        }
+        startExam();
+      });
     }
 
     // ====== MODE 3: REAL EXAM (SET 2 — Continuous 1-15, Score & Ability Only) ======
     function startExam() {
+      if (!IS_ADMIN && state.student && !isPracticeMastered(state.student.id, state.activeCh)) {
+        const miss = getMissedPracticeQuestions(state.student.id, state.activeCh).length;
+        showToast(`ต้องฝึกฝนบทนี้ให้ถูกครบ 15/15 ข้อ (100%) ก่อนเข้าสอบจริง (เหลืออีก ${miss} ข้อ)`, 'fa-lock');
+        return;
+      }
       state.examAnswers = {};
       state.examResult = null;
       state.view = 'exam';
@@ -1659,6 +2007,7 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
         radio.addEventListener('change', (e) => {
           const idx = Number(e.target.name.replace('exam_q_', ''));
           state.examAnswers[idx] = Number(e.target.value);
+          saveSession();
           playTone('click');
           document.querySelectorAll(`input[name="exam_q_${idx}"]`).forEach(r => {
             r.closest('label').classList.toggle('is-selected', r.checked);
@@ -1672,6 +2021,7 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
         inp.addEventListener('input', (e) => {
           const idx = Number(e.target.dataset.examNum);
           state.examAnswers[idx] = e.target.value;
+          saveSession();
           const pill = document.getElementById('exam-progress-pill');
           if (pill) pill.textContent = `ตอบแล้ว ${countExamAnswered()} / ${ch.exam.length} ข้อ`;
         });
@@ -1788,6 +2138,7 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 
     // ====== MAIN RENDER ROUTER ======
     function render() {
+      saveSession();
       switch (state.view) {
         case 'login': renderLogin(); break;
         case 'chapters': renderChapters(); break;
@@ -1802,5 +2153,6 @@ const CHAPTER_NOS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
       renderModal();
     }
 
+    restoreSession();
     render();
     initFirebase();
